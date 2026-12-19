@@ -291,7 +291,7 @@ class StartupSessionTest(WindowManagerFixture):
 
     def test_pending_title_must_match_before_ready(self):
         self.mock_window()
-        self.manager._startup_pending_session = "文件传输助手"
+        self.manager._mark_startup_pending("文件传输助手")
         self.manager.image_processor.take_screenshot.return_value = self.frame()
         self.manager.ocr_processor.process_image.return_value = [
             {"label": "Someone else", "pixel_bbox": [10, 10, 150, 30]},
@@ -304,9 +304,30 @@ class StartupSessionTest(WindowManagerFixture):
             self.assertEqual(self.manager.MSG_HEIGHT, 1599)
             open_session.assert_not_called()
 
+    def test_expired_pending_title_accepts_current_valid_chat(self):
+        # Someone switched chats after the startup click: the title never matches.
+        now = [100.0]
+        self.mock_window()
+        self.manager.image_processor.take_screenshot.return_value = self.frame()
+        self.manager.ocr_processor.process_image.return_value = [
+            {"label": "Someone else", "pixel_bbox": [10, 10, 150, 30]},
+        ]
+        with (
+            patch("wechat_ai_bot.rpa.xfce_window_manager.time.monotonic", side_effect=lambda: now[0]),
+            patch.object(self.manager, "_open_startup_session") as open_session,
+        ):
+            self.manager._mark_startup_pending("文件传输助手")
+            self.assertFalse(self.manager.init_chat_window())
+            self.assert_unready()
+            now[0] += 31
+            self.assertTrue(self.manager.init_chat_window())
+            self.assertEqual(self.manager._startup_pending_session, "")
+            self.assertTrue(self.manager._startup_complete)
+            open_session.assert_not_called()
+
     def test_preflight_cannot_bypass_pending_title_verification(self):
         self.mock_window()
-        self.manager._startup_pending_session = "文件传输助手"
+        self.manager._mark_startup_pending("文件传输助手")
         self.manager.image_processor.take_screenshot.return_value = self.frame()
         self.manager.ocr_processor.process_image.return_value = []
         self.assertFalse(self.manager.ensure_action_ready())
@@ -321,7 +342,7 @@ class StartupSessionTest(WindowManagerFixture):
         self.manager._startup_empty_frames = 1
         self.manager.image_processor.take_screenshot.return_value = self.welcome()
         def clicked(target):
-            self.manager._startup_pending_session = target
+            self.manager._mark_startup_pending(target)
             return True
         with (
             patch.object(self.manager, "_init_window_part_size", side_effect=[False, False, True]),

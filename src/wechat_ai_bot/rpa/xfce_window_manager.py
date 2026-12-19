@@ -67,6 +67,7 @@ class XFCEWindowManager:
         self._startup_empty_frames = 0
         self._startup_retry_at = 0.0
         self._startup_pending_session = ""
+        self._startup_pending_until = 0.0
         self.MSG_TOP_X = self.MSG_TOP_Y = self.MSG_WIDTH = self.MSG_HEIGHT = 0
         self.SIDE_BAR_WIDTH = self.SESSION_LIST_WIDTH = self.TITLE_BAR_HEIGHT = 0
         self.ROOM_SIDE_BAR_WIDTH = int(self.rpa_config.get("room_side_bar_width", 360))
@@ -664,7 +665,7 @@ class XFCEWindowManager:
                     self.last_window_state = "layout_unavailable"
                     self.window_aligned = False
                     return False
-                pending = self._startup_pending_session
+                pending = self._active_startup_pending()
                 if pending and not self._startup_title_matches(pending):
                     self._invalidate_layout()
                     return False
@@ -902,6 +903,26 @@ class XFCEWindowManager:
         )
         return left if search_visible and session_visible else None
 
+    def _mark_startup_pending(self, target: str) -> None:
+        timeout = float(self.rpa_config.get("layout", {}).get("startup_verify_timeout", 30))
+        self._startup_pending_session = target
+        self._startup_pending_until = time.monotonic() + timeout
+
+    def _active_startup_pending(self) -> str:
+        """Return the clicked startup session still awaiting title verification.
+
+        Verification only guards the frames right after our own click. Once it
+        expires (e.g. someone switched chats in the desktop), fall back to the
+        normal rule that any validated chat layout is usable.
+        """
+        pending = self._startup_pending_session
+        if pending and time.monotonic() >= self._startup_pending_until:
+            self.logger.warning(
+                "Startup session title was not confirmed in time; accepting the current validated chat"
+            )
+            self._startup_pending_session = pending = ""
+        return pending
+
     def _startup_title_matches(self, target: str) -> bool:
         left = self.MSG_TOP_X
         shot = self.image_processor.take_screenshot(
@@ -949,7 +970,7 @@ class XFCEWindowManager:
             if result.returncode:
                 return False
             selected = True
-            self._startup_pending_session = target
+            self._mark_startup_pending(target)
             self.logger.info("Opened startup session candidate; waiting for title and layout verification")
             return True
         finally:
@@ -960,7 +981,7 @@ class XFCEWindowManager:
     def _init_startup_layout(self) -> bool:
         valid = self._init_window_part_size()
         if valid:
-            pending = self._startup_pending_session
+            pending = self._active_startup_pending()
             if pending and not self._startup_title_matches(pending):
                 self.logger.warning("Startup session title is not confirmed yet")
                 self._invalidate_layout()

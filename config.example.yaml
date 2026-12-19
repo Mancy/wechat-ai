@@ -73,6 +73,8 @@ rpa:
     # Use the displayed name for your client language; empty string disables this.
     # The title and layout must both be verified. No message is sent.
     startup_session: "文件传输助手"
+    # Seconds to wait for that title before accepting any validated chat instead.
+    startup_verify_timeout: 30
   side_bar_delay: 3
   ocr:
     min_confidence: 0.5
